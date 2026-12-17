@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tire Size Comparison Tool</title>
+<style>
+  :root{--bg:#0f172a;--card:#1e293b;--text:#f1f5f9;--muted:#94a3b8;--accent:#38bdf8;--accent2:#f59e0b;--border:#334155}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text);padding:24px}
+  .wrap{max-width:960px;margin:0 auto}
+  h1{margin:0 0 8px;font-size:2rem}
+  .sub{color:var(--muted);margin-bottom:24px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:640px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:20px}
+  .card h2{margin-top:0}
+  .a h2{color:var(--accent)} .b h2{color:var(--accent2)}
+  label{display:block;color:var(--muted);font-size:.9rem;margin:12px 0 6px}
+  input{width:100%;padding:12px;border-radius:10px;border:1px solid var(--border);background:#0b1220;color:var(--text);font-size:1.1rem}
+  .hint{color:var(--muted);font-size:.85rem;margin-top:8px}
+  .visual{display:flex;align-items:flex-end;justify-content:center;gap:40px;padding:24px 0 8px;min-height:260px}
+  .tire-wrap{text-align:center;color:var(--muted)}
+  table{width:100%;border-collapse:collapse;margin-top:16px}
+  th,td{padding:10px;border-bottom:1px solid var(--border);text-align:left}
+  th{color:var(--muted);font-weight:600}
+  .diff{font-weight:700}
+  .verdict{margin-top:16px;padding:16px;border-radius:12px;background:#0b1220;border:1px solid var(--border);line-height:1.6}
+  footer{color:var(--muted);text-align:center;margin-top:24px;font-size:.9rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🛞 Tire Size Comparison Tool</h1>
+  <p class="sub">Compare two tire sizes side by side — diameter, circumference, revolutions, and speedometer error.</p>
+
+  <div class="grid">
+    <section class="card a">
+      <h2>Tire 1 (Current)</h2>
+      <label for="tire1">Tire size</label>
+      <input id="tire1" value="205/55R16" autocomplete="off" spellcheck="false">
+      <p class="hint">Format: width / aspect ratio R rim — e.g. 205/55R16</p>
+    </section>
+    <section class="card b">
+      <h2>Tire 2 (New)</h2>
+      <label for="tire2">Tire size</label>
+      <input id="tire2" value="225/45R17" autocomplete="off" spellcheck="false">
+      <p class="hint">Format: width / aspect ratio R rim — e.g. 225/45R17</p>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:16px">
+    <div class="visual">
+      <div class="tire-wrap"><div id="svg1"></div><div id="label1"></div></div>
+      <div class="tire-wrap"><div id="svg2"></div><div id="label2"></div></div>
+    </div>
+    <div id="results"></div>
+    <div class="verdict" id="verdict"></div>
+  </section>
+
+  <footer>Always check clearance, load rating, and speed rating before changing tire size.</footer>
+</div>
+
+<script>
+function parseTire(str){
+  const m = String(str).trim().toUpperCase().match(/^(\d{3})\s*\/\s*(\d{2,3})\s*R\s*(\d{2}(?:\.\d)?)$/);
+  if(!m) return null;
+  const width = +m[1], aspect = +m[2], rim = +m[3];
+  const sidewallMm = width * aspect / 100;
+  const rimMm = rim * 25.4;
+  const diameterMm = rimMm + 2 * sidewallMm;
+  const circumferenceMm = Math.PI * diameterMm;
+  return {
+    label: `${width}/${aspect}R${rim}`,
+    width, aspect, rim, sidewallMm, diameterMm, circumferenceMm,
+    diameterIn: diameterMm / 25.4,
+    revsPerMile: 1609344 / circumferenceMm,
+    revsPerKm: 1000000 / circumferenceMm
+  };
+}
+function tireSvg(t, color){
+  const scale = 220 / 800; // px per mm, capped by typical diameter
+  const d = Math.min(230, t.diameterMm * scale);
+  const rimD = d * (t.rim * 25.4 / t.diameterMm);
+  const r = d/2, rimR = rimD/2, c = 120;
+  let spokes = '';
+  for(let i=0;i<5;i++){
+    const a = i * Math.PI*2/5 - Math.PI/2;
+    spokes += `<line x1="${c}" y1="${c}" x2="${c + rimR*Math.cos(a)}" y2="${c + rimR*Math.sin(a)}" stroke="${color}" stroke-width="10" stroke-linecap="round"/>`;
+  }
+  return `<svg width="240" height="240" viewBox="0 0 240 240" role="img" aria-label="${t.label}">
+    <circle cx="${c}" cy="${c}" r="${r}" fill="#111827" stroke="#000" stroke-width="4"/>
+    <circle cx="${c}" cy="${c}" r="${r-10}" fill="none" stroke="#374151" stroke-width="3" stroke-dasharray="8 6"/>
+    <circle cx="${c}" cy="${c}" r="${rimR}" fill="#1f2937" stroke="${color}" stroke-width="4"/>
+    ${spokes}
+    <circle cx="${c}" cy="${c}" r="14" fill="${color}"/>
+  </svg>`;
+}
+function fmt(n, digits=1){ return n.toLocaleString(undefined,{minimumFractionDigits:digits,maximumFractionDigits:digits}); }
+function render(){
+  const t1 = parseTire(document.getElementById('tire1').value);
+  const t2 = parseTire(document.getElementById('tire2').value);
+  const results = document.getElementById('results');
+  const verdict = document.getElementById('verdict');
+  if(!t1 || !t2){
+    results.innerHTML = '<p>Please enter both tire sizes in the format 205/55R16.</p>';
+    verdict.textContent = '';
+    return;
+  }
+  document.getElementById('svg1').innerHTML = tireSvg(t1, '#38bdf8');
+  document.getElementById('svg2').innerHTML = tireSvg(t2, '#f59e0b');
+  document.getElementById('label1').textContent = t1.label;
+  document.getElementById('label2').textContent = t2.label;
+
+  const diaDiff = t2.diameterMm - t1.diameterMm;
+  const diaPct = diaDiff / t1.diameterMm * 100;
+  const actualAt60 = 60 * t2.diameterMm / t1.diameterMm;
+
+  const rows = [
+    ['Overall diameter', fmt(t1.diameterMm)+' mm ('+fmt(t1.diameterIn,2)+'")', fmt(t2.diameterMm)+' mm ('+fmt(t2.diameterIn,2)+'")', (diaDiff>=0?'+':'')+fmt(diaDiff)+' mm ('+(diaPct>=0?'+':'')+fmt(diaPct,2)+'%)'],
+    ['Sidewall height', fmt(t1.sidewallMm)+' mm', fmt(t2.sidewallMm)+' mm', (t2.sidewallMm-t1.sidewallMm>=0?'+':'')+fmt(t2.sidewallMm-t1.sidewallMm)+' mm'],
+    ['Tire width', t1.width+' mm', t2.width+' mm', (t2.width-t1.width>=0?'+':'')+(t2.width-t1.width)+' mm'],
+    ['Circumference', fmt(t1.circumferenceMm)+' mm', fmt(t2.circumferenceMm)+' mm', (t2.circumferenceMm-t1.circumferenceMm>=0?'+':'')+fmt(t2.circumferenceMm-t1.circumferenceMm)+' mm'],
+    ['Revolutions / mile', fmt(t1.revsPerMile,0), fmt(t2.revsPerMile,0), fmt(t2.revsPerMile-t1.revsPerMile,0)],
+    ['Revolutions / km', fmt(t1.revsPerKm,0), fmt(t2.revsPerKm,0), fmt(t2.revsPerKm-t1.revsPerKm,0)],
+    ['Ground clearance change', '—', '—', (diaDiff/2>=0?'+':'')+fmt(diaDiff/2)+' mm']
+  ];
+  results.innerHTML = `<table><thead><tr><th></th><th>${t1.label}</th><th>${t2.label}</th><th>Difference</th></tr></thead>
+    <tbody>${rows.map(r=>`<tr><th>${r[0]}</th><td>${r[1]}</td><td>${r[2]}</td><td class="diff">${r[3]}</td></tr>`).join('')}</tbody></table>`;
+
+  const within = Math.abs(diaPct) <= 3;
+  verdict.innerHTML = `<strong>Speedometer:</strong> when your speedometer reads 60, your actual speed with ${t2.label} will be about <strong>${fmt(actualAt60,1)}</strong> (same units).<br>
+    <strong>Fit note:</strong> the diameter difference is ${fmt(Math.abs(diaPct),2)}%, which is ${within ? 'within' : 'outside'} the commonly used ±3% guideline.`;
+}
+document.getElementById('tire1').addEventListener('input', render);
+document.getElementById('tire2').addEventListener('input', render);
+render();
+</script>
+</body>
+</html>
